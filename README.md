@@ -1,52 +1,50 @@
 # simple-classifier service
-Сервис-обёртка над публичным ML API (Hugging Face Inference API). Сервис принимает текст, нормализует его, вызывает внешнюю модель(hf_inference) классификации тональности, приводит ответ к единому формату и кэширует результаты по нормализованному тексту. В ответе есть поле cached, показывающее был ли результат взят из кэша.
+Wrapper around the public Hugging Face Inference API. The service accepts text, normalizes it, calls an external sentiment-classification model, standardizes the response, and caches results by normalized text. The response includes a `cached` flag showing whether the result came from cache.
 
-Токен для генерации можно получить в личном кабинете своего hugging_face аккаунта :
-Profile --> Access Tokens --> + Create new token --> User Permission: Inference: Make calls to inference providers (tick) --> Create Token
+Get a token in your Hugging Face account:
+Profile → Access Tokens → + Create new token → User Permission: Inference: Make calls to inference providers → Create Token.
 
-# Fast startup with docker:
-0) create .env file with HF_TOKEN value at project root
-1) `docker build -t simple-classifier`
-2) `run --rm -p 8000:8000 -e HF_TOKEN="hf_xxx" simple-classifier` or with .env created before `docker run --rm -p 8000:8000 --env-file .env simple-classifier`
-3) `curl -X POST http://127.0.0.1:8000/analyze -H "Content-Type: application/json" -d '{"text":"I love this product!"}` or go to `http://127.0.0.1:8000/docs`
- 
-### Example of .env file
+# Fast startup with Docker
+0) Create a `.env` file with the HF_TOKEN value at the project root.
+1) `docker build -t simple-classifier .`
+2) `docker run --rm -p 8000:8000 -e HF_TOKEN="hf_xxx" simple-classifier`
+   or, if `.env` is present:
+   `docker run --rm -p 8000:8000 --env-file .env simple-classifier`
+3) `curl -X POST http://127.0.0.1:8000/analyze -H "Content-Type: application/json" -d '{"text":"I love this product!"}'`
+   or open `http://127.0.0.1:8000/docs`.
+
+### Example .env
 ```
 LOG_LEVEL=INFO
-HF_TOKEN=hf_WafSDFG4xAilvf # Обязательное поле
+HF_TOKEN=hf_WafSDFG4xAilvf  # required
 HF_MODEL=cardiffnlp/twitter-xlm-roberta-base-sentiment
-
-HF_TIMEOUT_S=8.0 #seconds
-CACHE_MAX_ITEMS=512 #number
-CACHE_TTL_S=600 # seconds
-
+HF_TIMEOUT_S=8.0
+CACHE_MAX_ITEMS=512
+CACHE_TTL_S=600
 ```
+
 ---
----
-# Other 
-By default we are using hf as inference-provider and using model followed by this link:
+
+# Other
+By default we use HF as the inference provider and the model:
 https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest
 
-## Эндпоинты
+## Endpoints
 - `GET /health` → `{"ok": true}`
 - `POST /analyze`
-  - Тело: `{"text": "<строка 1..10000 символов>"}`
-  - Ответ: `{"model": "...", "cached": bool, "input": "...", "normalized": "...", "labels": [{"label": "...", "score": float}]}`
+  - Body: `{"text": "<string 1..10000 chars>"}`
+  - Response: `{"model": "...", "cached": bool, "input": "...", "normalized": "...", "labels": [{"label": "...", "score": float}]}`
 
-## Обработка ошибок
-- 422: невалидный ввод (нет поля `text`, пустая строка, слишком длинно).
-- 502: ошибка провайдера HF.
-- 504: таймаут HF.
-- 500: неправильная конфигурация (например, не задан `HF_TOKEN`).
+## Error handling
+- 422: invalid input (missing `text`, empty string, too long).
+- 502: HF provider error.
+- 504: HF timeout.
+- 500: misconfiguration (e.g., missing `HF_TOKEN`).
 
-### Run Locally: 
-to start application:
-- `uv run uvicorn main:app --env-file .env`
+### Run locally
+- Start app: `uv run uvicorn main:app --env-file .env`
+- Run other files: `uv run --env-file .env some.py`
 
-for other files in the project:
-- `uv run --env-file .env some.py`
-### Tests:
+### Tests
 - `python -m pytest tests/test_naive.py`
-
-to see logs:
-- `python -m pytest tests/test_naive.py -s --log-cli-level=INFO`
+- With logs: `python -m pytest tests/test_naive.py -s --log-cli-level=INFO`
