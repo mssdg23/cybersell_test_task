@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="ML Wrapper Service", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Simple ML classifier", version="0.1.0", lifespan=lifespan)
 
 
 class UpstreamTimeout(Exception):
