@@ -2,6 +2,7 @@ import os
 import time
 import logging
 import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -19,7 +20,16 @@ HF_TOKEN = os.getenv("HF_TOKEN", "")
 CACHE_MAX_ITEMS = int(os.getenv("CACHE_MAX_ITEMS", "512"))
 CACHE_TTL_S = int(os.getenv("CACHE_TTL_S", "600"))
 
-app = FastAPI(title="ML Wrapper Service", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if not HF_TOKEN:
+        raise RuntimeError("HF_TOKEN is not set")
+    app.state.hf_client = AsyncInferenceClient(provider="hf-inference", api_key=HF_TOKEN)
+    yield
+
+
+app = FastAPI(title="ML Wrapper Service", version="0.1.0", lifespan=lifespan)
 
 
 class UpstreamTimeout(Exception):
@@ -29,9 +39,9 @@ class UpstreamTimeout(Exception):
 class UpstreamError(Exception):
     pass
 
-
+# pydantic schemas
 class AnalyzeIn(BaseModel):
-    text: str = Field(..., min_length=1, max_length=10_000, examples=['I want to travel to China'])
+    text: str = Field(..., min_length=1, max_length=10_000, examples=['I like pizza!'])
 
 
 class LabelOut(BaseModel):
@@ -51,28 +61,15 @@ def normalize_text(text: str) -> str:
     return " ".join(text.strip().split()).lower()
 
 
-_hf_client: AsyncInferenceClient | None = None
-
-
-def _get_hf_client() -> AsyncInferenceClient:
-    global _hf_client
-    if _hf_client is None:
-        _hf_client = AsyncInferenceClient(provider="hf-inference", api_key=HF_TOKEN)
-    return _hf_client
-
 @alru_cache(maxsize=CACHE_MAX_ITEMS, ttl=CACHE_TTL_S)
 async def call_hf_inference(normalized_text: str) -> list[tuple[str, float]]:
-    client = _get_hf_client()
+    client = app.state.hf_client
     result = await client.text_classification(text=normalized_text, model=HF_MODEL)
     return [(r.label, float(r.score)) for r in result]
 
 
-async def analyze_text(inp: str) -> AnalyzeOut:
-    if not HF_TOKEN:
-        raise RuntimeError("HF_TOKEN is not set")
-
+async def analyze_text(inp: str) -> AnalyzeOut: # web adapter for hf inference to our app, to keep analyze/ endpoint thin
     normalized = normalize_text(inp)
-
     before = call_hf_inference.cache_info()
     try:
         pairs = await call_hf_inference(normalized)
@@ -94,6 +91,7 @@ async def analyze_text(inp: str) -> AnalyzeOut:
         normalized=normalized,
         labels=labels_out,
     )
+
 
 @app.exception_handler(UpstreamTimeout)
 async def upstream_timeout_handler(request: Request, exc: UpstreamTimeout):
@@ -130,4 +128,7 @@ async def health():
 
 @app.post("/analyze", response_model=AnalyzeOut)
 async def analyze(inp: AnalyzeIn):
-    return await analyze_text(inp.text)
+    logger.info('analyze-endpoint: Received request to analyze the following text: : %s', inp.text)
+    answer = await analyze_text(inp.text)
+    logger.info('analyze-endpoint: Completed Request with: %s', answer)
+    return answer
