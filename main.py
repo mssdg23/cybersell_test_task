@@ -1,6 +1,7 @@
 import os
 import time
 import logging
+import asyncio
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -14,6 +15,7 @@ logger = logging.getLogger("ml-wrapper")
 
 HF_MODEL = os.getenv("HF_MODEL", "cardiffnlp/twitter-xlm-roberta-base-sentiment")
 HF_TOKEN = os.getenv("HF_TOKEN", "")
+
 CACHE_MAX_ITEMS = int(os.getenv("CACHE_MAX_ITEMS", "512"))
 CACHE_TTL_S = int(os.getenv("CACHE_TTL_S", "600"))
 
@@ -29,7 +31,7 @@ class UpstreamError(Exception):
 
 
 class AnalyzeIn(BaseModel):
-    text: str = Field(..., min_length=1, max_length=10_000)
+    text: str = Field(..., min_length=1, max_length=10_000, examples=['I want to travel to China'])
 
 
 class LabelOut(BaseModel):
@@ -49,38 +51,49 @@ def normalize_text(text: str) -> str:
     return " ".join(text.strip().split()).lower()
 
 
+_hf_client: AsyncInferenceClient | None = None
+
+
+def _get_hf_client() -> AsyncInferenceClient:
+    global _hf_client
+    if _hf_client is None:
+        _hf_client = AsyncInferenceClient(provider="hf-inference", api_key=HF_TOKEN)
+    return _hf_client
+
 @alru_cache(maxsize=CACHE_MAX_ITEMS, ttl=CACHE_TTL_S)
 async def call_hf_inference(normalized_text: str) -> list[tuple[str, float]]:
+    client = _get_hf_client()
+    result = await client.text_classification(text=normalized_text, model=HF_MODEL)
+    return [(r.label, float(r.score)) for r in result]
+
+
+async def analyze_text(inp: str) -> AnalyzeOut:
     if not HF_TOKEN:
         raise RuntimeError("HF_TOKEN is not set")
 
+    normalized = normalize_text(inp)
+
+    before = call_hf_inference.cache_info()
     try:
-        aclient = AsyncInferenceClient(provider="hf-inference", api_key=HF_TOKEN)
-        result = await aclient.text_classification(text=normalized_text, model=HF_MODEL)
-        return [(r.label, float(r.score)) for r in result]
-    except TimeoutError as e:
+        pairs = await call_hf_inference(normalized)
+    except (TimeoutError, asyncio.TimeoutError) as e:
         logger.exception("Upstream HF timeout: %s", str(e))
         raise UpstreamTimeout() from e
     except Exception as e:
         logger.exception("Upstream HF inference failed: %s", str(e))
         raise UpstreamError() from e
-
-
-async def analyze_text(text: str) -> AnalyzeOut:
-    normalized = normalize_text(text)
-
-    before = call_hf_inference.cache_info()
-    pairs = await call_hf_inference(normalized)
     after = call_hf_inference.cache_info()
+
     cached = after.hits > before.hits
-
     labels_out = [LabelOut(label=label, score=score) for (label, score) in pairs]
-    return AnalyzeOut(model=HF_MODEL,
-                      cached=cached,
-                      input=text,
-                      normalized=normalized,
-                      labels=labels_out)
 
+    return AnalyzeOut(
+        model=HF_MODEL,
+        cached=cached,
+        input=inp,
+        normalized=normalized,
+        labels=labels_out,
+    )
 
 @app.exception_handler(UpstreamTimeout)
 async def upstream_timeout_handler(request: Request, exc: UpstreamTimeout):

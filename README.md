@@ -15,3 +15,4 @@ https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest
 
 Run: 
 `uv run --env-file .env some.py`
+`uv run uvicorn main:app --env-file .env`
