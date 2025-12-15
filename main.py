@@ -12,7 +12,7 @@ from async_lru import alru_cache
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(level=LOG_LEVEL, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-logger = logging.getLogger("ml-wrapper")
+logger = logging.getLogger("simple-classifier")
 
 HF_MODEL = os.getenv("HF_MODEL", "cardiffnlp/twitter-xlm-roberta-base-sentiment")
 HF_TOKEN = os.getenv("HF_TOKEN", "")
@@ -92,7 +92,7 @@ async def analyze_text(inp: str) -> AnalyzeOut: # web adapter for hf inference t
         labels=labels_out,
     )
 
-
+# Exception handlers
 @app.exception_handler(UpstreamTimeout)
 async def upstream_timeout_handler(request: Request, exc: UpstreamTimeout):
     return JSONResponse(status_code=504, content={"detail": "Upstream ML API timed out. Try again later."})
@@ -128,7 +128,7 @@ async def health():
 
 @app.post("/analyze", response_model=AnalyzeOut)
 async def analyze(inp: AnalyzeIn):
-    logger.info('analyze-endpoint: Received request to analyze the following text: : %s', inp.text)
+    logger.info('analyze-endpoint: Received request to analyze the following text: : "%s" ', inp.text)
     answer = await analyze_text(inp.text)
     logger.info('analyze-endpoint: Completed Request with: %s', answer)
     return answer
