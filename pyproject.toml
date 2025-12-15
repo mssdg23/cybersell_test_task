@@ -1,0 +1,16 @@
+[project]
+name = "test-work-cybersell"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "aiohttp>=3.13.2",
+    "fastapi>=0.124.4",
+    "httpx>=0.28.1",
+    "pydantic>=2.12.5",
+    "pytest>=9.0.2",
+    "torch>=2.9.1",
+    "transformers>=4.57.3",
+    "uvicorn>=0.38.0",
+]
